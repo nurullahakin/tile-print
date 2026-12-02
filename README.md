@@ -11,6 +11,10 @@ npm run build   # production build in dist/
 npm test        # layout tests
 ```
 
+## Deploy (GitHub Pages)
+
+`.github/workflows/pages.yml` tests, builds and deploys on every push to `main`. One-time setup: in the repository's **Settings → Pages**, set **Source** to **GitHub Actions**. The site is then served at `https://<user>.github.io/<repo>/`. Asset paths are relative (`base: './'` in `vite.config.js`), so any repo name or a custom domain works without changes.
+
 ## Use
 
 1. **Image** — choose, drag-and-drop, or paste (Ctrl+V) any image the browser can decode. Transparency is preserved.
