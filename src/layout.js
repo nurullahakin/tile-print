@@ -1,0 +1,120 @@
+// Pure layout math. All lengths are millimetres.
+
+export const PAPER = { A4: [210, 297], A3: [297, 420] };
+export const UNITS = { mm: 1, cm: 10, m: 1000, in: 25.4 };
+
+function grid({ width, height, paper, orientation, margin, overlap }) {
+  const [short, long] = PAPER[paper];
+  const [pageWidth, pageHeight] = orientation === 'landscape' ? [long, short] : [short, long];
+  const printableWidth = pageWidth - 2 * margin;
+  const printableHeight = pageHeight - 2 * margin;
+  if (printableWidth <= 0 || printableHeight <= 0) {
+    throw new Error('The margins leave no printable area on the paper.');
+  }
+  if (overlap >= printableWidth || overlap >= printableHeight) {
+    throw new Error('Overlap must be smaller than the printable width and height.');
+  }
+  const stepX = printableWidth - overlap;
+  const stepY = printableHeight - overlap;
+  const columns = Math.max(1, Math.ceil((width - overlap) / stepX - 1e-9));
+  const rows = Math.max(1, Math.ceil((height - overlap) / stepY - 1e-9));
+  if (!Number.isSafeInteger(columns * rows)) {
+    throw new Error('This layout has too many pages to calculate.');
+  }
+  return {
+    width, height, paper, orientation, pageWidth, pageHeight, printableWidth, printableHeight,
+    margin, overlap, stepX, stepY, columns, rows, total: columns * rows,
+  };
+}
+
+/**
+ * orientation: 'portrait' | 'landscape' | 'auto' (picks the one with fewer pages; ties go to portrait).
+ */
+export function createLayout(options) {
+  const { width, height, paper, orientation, margin, overlap } = options;
+  if (!PAPER[paper]) throw new Error(`Unknown paper size: ${paper}`);
+  if (![width, height, margin, overlap].every(Number.isFinite) || width <= 0 || height <= 0) {
+    throw new Error('Enter a positive width and height.');
+  }
+  if (margin < 0 || overlap < 0) throw new Error('Margin and overlap cannot be negative.');
+  if (orientation !== 'auto') return grid(options);
+  const candidates = ['portrait', 'landscape'].flatMap(o => {
+    try { return [grid({ ...options, orientation: o })]; } catch { return []; }
+  });
+  if (!candidates.length) return grid({ ...options, orientation: 'portrait' }); // rethrows the reason
+  return candidates.reduce((best, c) => (c.total < best.total ? c : best));
+}
+
+export function tileAt(layout, index) {
+  const col = index % layout.columns;
+  const row = Math.floor(index / layout.columns);
+  const x = col * layout.stepX;
+  const y = row * layout.stepY;
+  return {
+    index, col, row, x, y,
+    width: Math.min(layout.printableWidth, layout.width - x),
+    height: Math.min(layout.printableHeight, layout.height - y),
+  };
+}
+
+/** Integer pixel rectangle of the source image that covers the tile. */
+export function sourceBounds(layout, tile, imageWidth, imageHeight) {
+  const x = Math.max(0, Math.floor(tile.x / layout.width * imageWidth));
+  const y = Math.max(0, Math.floor(tile.y / layout.height * imageHeight));
+  const right = Math.min(imageWidth, Math.ceil((tile.x + tile.width) / layout.width * imageWidth));
+  const bottom = Math.min(imageHeight, Math.ceil((tile.y + tile.height) / layout.height * imageHeight));
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+/**
+ * Where to draw a cropped source rectangle on the page (mm, page coordinates), so that it lines up
+ * exactly with the tile. The result may extend slightly past the tile and must be clipped.
+ */
+export function placement(layout, tile, bounds, imageWidth, imageHeight) {
+  const sx = layout.width / imageWidth;
+  const sy = layout.height / imageHeight;
+  return {
+    x: layout.margin + bounds.x * sx - tile.x,
+    y: layout.margin + bounds.y * sy - tile.y,
+    width: bounds.width * sx,
+    height: bounds.height * sy,
+  };
+}
+
+/** Effective print resolution in pixels per inch (the lower of the two axes). */
+export function effectiveDpi(layout, imageWidth, imageHeight) {
+  return Math.min(imageWidth / (layout.width / 25.4), imageHeight / (layout.height / 25.4));
+}
+
+export const tileKey = (row, col) => `${row},${col}`;
+
+export const PPI_MIN = 72;    // acceptable only for large prints viewed from 2 m or more
+export const PPI_GOOD = 150;  // sharp at arm's length; the usual minimum for posters
+export const PPI_IDEAL = 300; // photo quality, holds up to close inspection
+
+/** Image size in pixels needed to print the layout at the given resolution. */
+export function resolutionAdvice(layout, ppi) {
+  return [Math.ceil(layout.width / 25.4 * ppi), Math.ceil(layout.height / 25.4 * ppi)];
+}
+
+export const GUIDE_HEADER = 28; // mm reserved under the top margin for the guide's title, info and assembly lines
+
+/**
+ * Assembly-guide page: same paper as the tiles, oriented (independently of the tiles) so the
+ * layout map is drawn as large as possible.
+ */
+export function guidePage(layout) {
+  const [short, long] = PAPER[layout.paper];
+  const margin = Math.max(layout.margin, 10);
+  const coverWidth = (layout.columns - 1) * layout.stepX + layout.printableWidth;
+  const coverHeight = (layout.rows - 1) * layout.stepY + layout.printableHeight;
+  const option = (orientation, pageWidth, pageHeight) => {
+    const areaWidth = pageWidth - 2 * margin;
+    const areaHeight = pageHeight - 2 * margin - GUIDE_HEADER;
+    const scale = Math.min(areaWidth / coverWidth, areaHeight / coverHeight);
+    return { orientation, pageWidth, pageHeight, margin, coverWidth, coverHeight, areaWidth, areaHeight, scale };
+  };
+  const portrait = option('portrait', short, long);
+  const landscape = option('landscape', long, short);
+  return landscape.scale > portrait.scale ? landscape : portrait;
+}
