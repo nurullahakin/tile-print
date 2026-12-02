@@ -35,3 +35,7 @@ Print the PDF at **actual size / 100%**, not “fit to page”, and make sure th
 
 - Each PDF page embeds only its own crop of the image, so pages print quickly and huge images don't need to fit in a single canvas.
 - Very large page counts are limited by browser memory, since the PDF is assembled in memory.
+
+## Screenshot
+
+![Tile Print: settings on the left, page-layout preview on the right](docs/screenshot.png)
