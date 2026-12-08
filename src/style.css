@@ -40,6 +40,7 @@ h2 { font-size: 16px; font-weight: 650; margin-bottom: 10px; }
 .field-heading h2 { margin: 0; }
 label { font-size: 14px; color: var(--muted); }
 .size-fields { display: grid; grid-template-columns: 1fr 1fr 40px; gap: 8px; align-items: end; }
+.size-fields.by-pages { grid-template-columns: 1fr 40px 1fr; }
 .twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .input-unit { display: flex; align-items: center; height: 40px; margin-top: 4px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 .input-unit:focus-within { border-color: var(--accent); outline: 2px solid var(--accent-soft); }

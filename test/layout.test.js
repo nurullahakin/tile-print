@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLayout, tileAt, sourceBounds, placement, effectiveDpi, guidePage, resolutionAdvice, pageOrder } from '../src/layout.js';
+import { createLayout, tileAt, sourceBounds, placement, effectiveDpi, guidePage, resolutionAdvice, pageOrder, sizeForPages } from '../src/layout.js';
 
 const config = { width: 400, height: 500, paper: 'A4', orientation: 'portrait', margin: 10, overlap: 10 };
 
@@ -93,4 +93,17 @@ test('page order: rows-first or columns-first', () => {
   assert.deepEqual(pageOrder(layout, 'columns', 'top-right'), [2, 5, 1, 4, 0, 3]);
   assert.deepEqual(pageOrder(layout, 'rows', 'bottom-left'), [3, 4, 5, 0, 1, 2]);
   assert.deepEqual(pageOrder(layout, 'columns', 'bottom-right'), [5, 2, 4, 1, 3, 0]);
+});
+
+test('sizeForPages fits the image into a page grid', () => {
+  const opts = { columns: 3, rows: 2, paper: 'A4', orientation: 'portrait', margin: 10, overlap: 10 };
+  const exact = sizeForPages({ ...opts, aspect: 550 / 544 }); // grid is 550 × 544 mm
+  const layout = createLayout({ ...config, ...exact });
+  assert.deepEqual([layout.columns, layout.rows], [3, 2]);
+  const wide = sizeForPages({ ...opts, aspect: 2 });
+  assert.deepEqual([wide.width, wide.height], [550, 275]);
+  const tall = sizeForPages({ ...opts, aspect: 0.5 });
+  assert.deepEqual([tall.width, tall.height], [272, 544]);
+  assert.equal(sizeForPages({ ...opts, columns: 1, rows: 1, orientation: 'auto', aspect: 2 }).orientation, 'landscape');
+  assert.throws(() => sizeForPages({ ...opts, columns: 1.5 }), /whole number/);
 });

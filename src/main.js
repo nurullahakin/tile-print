@@ -1,4 +1,4 @@
-import { createLayout, tileAt, pageOrder, orderArrows, sourceBounds, effectiveDpi, resolutionAdvice, tileKey, UNITS, PPI_MIN, PPI_GOOD, PPI_IDEAL } from './layout.js';
+import { createLayout, sizeForPages, tileAt, pageOrder, orderArrows, sourceBounds, effectiveDpi, resolutionAdvice, tileKey, UNITS, PPI_MIN, PPI_GOOD, PPI_IDEAL } from './layout.js';
 import { buildPdf, cropTile } from './pdf.js';
 import tippy from 'tippy.js';
 import 'tippy.js/dist/tippy.css';
@@ -15,14 +15,18 @@ document.querySelector('#app').innerHTML = `
         </section>
         <section class="card">
         <div class="field-heading"><h2>Finished size</h2>
-          <span class="unit-picker" role="radiogroup" aria-label="Units">
+          <span class="unit-picker" id="unit-picker" role="radiogroup" aria-label="Units">
             <label><input type="radio" name="unit" value="m" checked><span>m</span></label><label><input type="radio" name="unit" value="in"><span>in</span></label><label><input type="radio" name="unit" value="cm"><span>cm</span></label><label><input type="radio" name="unit" value="mm"><span>mm</span></label>
           </span>
         </div>
-        <div class="size-fields">
-          <label>Width <div class="input-unit"><input id="width" type="number" min="0" step="any" inputmode="decimal"><span class="u-size"></span></div></label>
-          <label>Height <div class="input-unit"><input id="height" type="number" min="0" step="any" inputmode="decimal"><span class="u-size"></span></div></label>
-          <button id="lock" class="link-icon" type="button" aria-pressed="false" aria-label="Keep aspect ratio"></button>
+        <div class="segmented"><label><input type="radio" name="size-by" value="size" checked><span>Width × height</span></label><label><input type="radio" name="size-by" value="pages"><span>Page count</span></label></div>
+        <div class="size-fields spaced" id="size-fields">
+          <label data-size-by="size">Width <div class="input-unit"><input id="width" type="number" min="0" step="any" inputmode="decimal"><span class="u-size"></span></div></label>
+          <label data-size-by="size">Height <div class="input-unit"><input id="height" type="number" min="0" step="any" inputmode="decimal"><span class="u-size"></span></div></label>
+          <label data-size-by="pages" hidden>Pages across <div class="input-unit"><input id="columns" type="number" min="1" step="1" inputmode="numeric"></div></label>
+          <button id="swap-pages" class="link-icon" type="button" aria-label="Swap" data-size-by="pages" hidden></button>
+          <label data-size-by="pages" hidden>Pages down <div class="input-unit"><input id="rows" type="number" min="1" step="1" inputmode="numeric"></div></label>
+          <button id="lock" class="link-icon" type="button" aria-pressed="false" aria-label="Keep aspect ratio" data-size-by="size"></button>
         </div>
         <p class="hint" id="size-hint"></p>
 
@@ -94,7 +98,7 @@ document.querySelector('#app').innerHTML = `
 // State
 const $ = id => document.getElementById(id);
 const el = Object.fromEntries(['image-file', 'drop-zone', 'upload-title', 'upload-subtitle', 'width', 'height', 'lock',
-  'size-hint', 'margin', 'overlap', 'markers', 'cut-marks', 'guide', 'skip-transparent', 'jpeg', 'size-summary',
+  'unit-picker', 'size-fields', 'swap-pages', 'size-hint', 'columns', 'rows', 'margin', 'overlap', 'markers', 'cut-marks', 'guide', 'skip-transparent', 'jpeg', 'size-summary',
   'layout-summary', 'page-summary', 'dpi-summary', 'notice', 'empty', 'map', 'preview', 'preview-footer', 'preview-content',
   'show-blank', 'show-blank-wrap', 'pagination', 'reset-excluded', 'error', 'export', 'export-caption']
   .map(id => [id, $(id)]));
@@ -102,6 +106,7 @@ const el = Object.fromEntries(['image-file', 'drop-zone', 'upload-title', 'uploa
 const tipDefaults = { theme: 'app', delay: [150, 0], allowHTML: true, maxWidth: 420 };
 const dpiTip = tippy(el['dpi-summary'], { ...tipDefaults, content: '' });
 const lockTip = tippy(el.lock, { ...tipDefaults, content: '' });
+tippy(el['swap-pages'], { ...tipDefaults, content: 'Swap' });
 
 const PAGE_BATCH = 60;
 const ALPHA_THRESHOLD = 8; // alpha <= this counts as invisible (≈3%), so faint stray pixels don't force a page
@@ -109,6 +114,7 @@ const ALPHA_THRESHOLD = 8; // alpha <= this counts as invisible (≈3%), so fain
 const state = {
   image: null, url: null, name: '', hasAlpha: true,
   unit: 'm', marginUnit: 'mm', lock: false, // display units: finished size / margins (paper-scale, mm or cm)
+  byPages: false, columns: 1, rows: 1, // byPages: the size follows a fixed grid of pages across × down
   width: 500, height: 500, margin: 10, overlap: 10, // millimetres
   layout: null, lastGrid: null,
   excluded: new Set(),           // tileKey(row, col)
@@ -398,16 +404,30 @@ function renderPages() {
   renderPagination(count);
 }
 
+const layoutOptions = () => ({
+  width: state.width, height: state.height, margin: state.margin, overlap: state.overlap,
+  paper: radio('paper'), orientation: radio('orientation'),
+});
+
+/**
+ * By page count, the size is the largest size of the image's proportions that fits the grid.
+ * Recomputed whenever paper or margins change, so the counts stay as typed.
+ */
+function applyPageCount(options) {
+  const aspect = state.image.naturalWidth / state.image.naturalHeight;
+  const size = sizeForPages({ ...options, columns: state.columns, rows: state.rows, aspect });
+  Object.assign(state, { width: size.width, height: size.height });
+  writeFields();
+  return { ...options, width: size.width, height: size.height, orientation: size.orientation };
+}
+
 /** Recompute the layout from current settings. Keeps exclusions when the grid shape is unchanged. */
 function updateLayout() {
   showError('');
   if (!state.image) return;
   const previous = state.layout;
   try {
-    const layout = createLayout({
-      width: state.width, height: state.height, margin: state.margin, overlap: state.overlap,
-      paper: radio('paper'), orientation: radio('orientation'),
-    });
+    const layout = createLayout(state.byPages ? applyPageCount(layoutOptions()) : layoutOptions());
     const same = previous && ['width', 'height', 'pageWidth', 'pageHeight', 'margin', 'overlap'].every(k => previous[k] === layout[k]);
     if (!same) {
       const grid = state.lastGrid;
@@ -489,17 +509,44 @@ for (const id of ['width', 'height']) el[id].addEventListener('input', () => {
   }
   updateLayout();
 });
+for (const id of ['columns', 'rows']) el[id].addEventListener('input', () => { state[id] = el[id].value.trim() === '' ? NaN : Number(el[id].value); updateLayout(); });
+function syncSizeBy() {
+  document.querySelectorAll('[data-size-by]').forEach(label => { label.hidden = label.dataset.sizeBy !== (state.byPages ? 'pages' : 'size'); });
+  el['size-fields'].classList.toggle('by-pages', state.byPages);
+  el['unit-picker'].style.visibility = state.byPages ? 'hidden' : '';
+  syncLock();
+}
+document.querySelectorAll('[name="size-by"]').forEach(input => input.addEventListener('change', () => {
+  state.byPages = radio('size-by') === 'pages';
+  if (state.byPages) {
+    // Start from the grid the current size needs.
+    let grid = state.layout;
+    if (!grid) { try { grid = createLayout(layoutOptions()); } catch { grid = { columns: 1, rows: 1 }; } }
+    Object.assign(state, { columns: grid.columns, rows: grid.rows });
+    el.columns.value = state.columns; el.rows.value = state.rows;
+  }
+  syncSizeBy();
+  updateLayout();
+}));
 for (const id of ['margin', 'overlap']) el[id].addEventListener('input', () => { state[id] = parse(el[id], state.marginUnit); updateLayout(); });
 for (const id of ['width', 'height', 'margin', 'overlap']) el[id].addEventListener('change', () => { if (Number.isFinite(state[id])) el[id].value = toDisplay(state[id], unitOf(id)); });
 
 const svgIcon = body => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+el['swap-pages'].innerHTML = svgIcon('<path d="M4 8h16l-4-4M20 16H4l4 4"/>');
+el['swap-pages'].addEventListener('click', () => {
+  [state.columns, state.rows] = [state.rows, state.columns];
+  el.columns.value = state.columns; el.rows.value = state.rows; // NaN shows as empty
+  updateLayout();
+});
 const LINK_ICON = svgIcon('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>');
 const UNLINK_ICON = svgIcon('<path d="m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71"/><path d="M8 2v3M2 8h3M16 19v3M19 16h3"/>');
 function syncLock() {
   lockTip.setContent(state.lock ? "Linked to the image's aspect ratio. Click to unlink." : "Not linked. Click to keep the image's aspect ratio.");
   el.lock.setAttribute('aria-pressed', String(state.lock));
   el.lock.innerHTML = state.lock ? LINK_ICON : UNLINK_ICON;
-  el['size-hint'].textContent = state.lock ? "Width and height stay linked to the image's aspect ratio." : 'Unlinked: the image will be stretched to exactly this size.';
+  el['size-hint'].textContent = state.byPages
+    ? 'The image is made as large as fits on this many pages.'
+    : (state.lock ? "Width and height stay linked to the image's aspect ratio." : 'Unlinked: the image will be stretched to exactly this size.');
 }
 el.lock.addEventListener('click', () => {
   state.lock = !state.lock;

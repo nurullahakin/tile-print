@@ -45,6 +45,31 @@ export function createLayout(options) {
   return candidates.reduce((best, c) => (c.total < best.total ? c : best));
 }
 
+/**
+ * Largest finished size of the given aspect ratio (width / height) that fits a page grid
+ * (columns across × rows down).
+ * orientation 'auto' picks the one giving the larger print (ties go to portrait).
+ * Returns { width, height, orientation }.
+ */
+export function sizeForPages({ columns, rows, paper, orientation, margin, overlap, aspect }) {
+  if (!PAPER[paper]) throw new Error(`Unknown paper size: ${paper}`);
+  if (![columns, rows].every(Number.isInteger) || columns < 1 || rows < 1) {
+    throw new Error('Enter a whole number of pages, at least 1.');
+  }
+  if (margin < 0 || overlap < 0) throw new Error('Margin and overlap cannot be negative.');
+  const fit = o => {
+    const g = grid({ width: 1, height: 1, paper, orientation: o, margin, overlap }); // validates margins/overlap
+    let width = columns * g.stepX + overlap;
+    let height = rows * g.stepY + overlap;
+    if (width / height > aspect) width = height * aspect; else height = width / aspect;
+    return { width, height, orientation: o };
+  };
+  if (orientation !== 'auto') return fit(orientation);
+  const candidates = ['portrait', 'landscape'].flatMap(o => { try { return [fit(o)]; } catch { return []; } });
+  if (!candidates.length) return fit('portrait'); // rethrows the reason
+  return candidates.reduce((best, c) => (c.width * c.height > best.width * best.height + 1e-9 ? c : best));
+}
+
 export function tileAt(layout, index) {
   const col = index % layout.columns;
   const row = Math.floor(index / layout.columns);
