@@ -1,4 +1,4 @@
-import { createLayout, tileAt, sourceBounds, effectiveDpi, resolutionAdvice, tileKey, UNITS, PPI_MIN, PPI_GOOD, PPI_IDEAL } from './layout.js';
+import { createLayout, tileAt, pageOrder, orderArrows, sourceBounds, effectiveDpi, resolutionAdvice, tileKey, UNITS, PPI_MIN, PPI_GOOD, PPI_IDEAL } from './layout.js';
 import { buildPdf, cropTile } from './pdf.js';
 import tippy from 'tippy.js';
 import 'tippy.js/dist/tippy.css';
@@ -49,7 +49,11 @@ document.querySelector('#app').innerHTML = `
         </section>
         <section class="card">
         <h2>Output</h2>
-        <label class="toggle-row"><span><strong>Page labels</strong><small>Row/column and page number in the margin</small></span><input id="markers" type="checkbox" checked><span class="switch"></span></label>
+        <div class="field-heading">Start from</div>
+        <div class="segmented"><label><input type="radio" name="start" value="top-left" checked><span><b>↖</b> Top left</span></label><label><input type="radio" name="start" value="top-right"><span><b>↗</b> Top right</span></label><label><input type="radio" name="start" value="bottom-left"><span><b>↙</b> Bottom left</span></label><label><input type="radio" name="start" value="bottom-right"><span><b>↘</b> Bottom right</span></label></div>
+        <div class="field-heading spaced">Page order</div>
+        <div class="segmented"><label><input type="radio" name="order" value="rows" checked><span>Rows <small data-order="rows"></small></span></label><label><input type="radio" name="order" value="columns"><span>Columns <small data-order="columns"></small></span></label></div>
+        <label class="toggle-row spaced"><span><strong>Page labels</strong><small>Row/column and page number in the margin</small></span><input id="markers" type="checkbox" checked><span class="switch"></span></label>
         <label class="toggle-row"><span><strong>Assembly marks</strong><small>Dashed cut lines, hatched glue strips where pages overlap</small></span><input id="cut-marks" type="checkbox" checked><span class="switch"></span></label>
         <label class="toggle-row"><span><strong>Assembly guide page</strong><small>First page shows the whole layout</small></span><input id="guide" type="checkbox" checked><span class="switch"></span></label>
         <label class="toggle-row"><span><strong>Skip transparent pages</strong><small>Omit tiles with no visible pixels</small></span><input id="skip-transparent" type="checkbox" checked><span class="switch"></span></label>
@@ -349,7 +353,7 @@ function renderPages() {
   const { layout, url } = state;
   const showBlank = el['show-blank'].checked;
   const indices = [];
-  for (let i = 0; i < layout.total; i++) {
+  for (const i of pageOrder(layout, radio('order'), radio('start'))) {
     const t = tileAt(layout, i);
     if (showBlank || state.excluded.has(tileKey(t.row, t.col)) || !isAuto(i)) indices.push(i);
   }
@@ -514,6 +518,12 @@ document.querySelectorAll('[name="margin-unit"]').forEach(input => input.addEven
   state.marginUnit = radio('margin-unit'); writeFields();
 }));
 document.querySelectorAll('[name="paper"], [name="orientation"]').forEach(input => input.addEventListener('change', updateLayout));
+function syncOrderArrows() {
+  document.querySelectorAll('[data-order]').forEach(small => { small.textContent = orderArrows(small.dataset.order, radio('start')); });
+}
+document.querySelectorAll('[name="order"], [name="start"]').forEach(input => input.addEventListener('change', () => {
+  syncOrderArrows(); state.previewPage = 0; render();
+}));
 document.querySelectorAll('[name="view"]').forEach(input => input.addEventListener('change', () => { state.view = radio('view'); render(); }));
 el['skip-transparent'].addEventListener('change', analyzeAll);
 el['reset-excluded'].addEventListener('click', () => { state.excluded.clear(); showNotice(''); render(); });
@@ -530,7 +540,7 @@ el['export'].addEventListener('click', async () => {
     await tick();
     const { pdf, pages } = await buildPdf({
       layout: state.layout, image: state.image, name: state.name, isIncluded, analyze,
-      options: { markers: el.markers.checked, cutMarks: el['cut-marks'].checked, guide: el.guide.checked, jpeg: el.jpeg.checked },
+      options: { markers: el.markers.checked, cutMarks: el['cut-marks'].checked, guide: el.guide.checked, jpeg: el.jpeg.checked, order: radio('order'), start: radio('start') },
       onProgress: (done, total) => { el['export-caption'].textContent = `Rendering page ${fmt(done)} of ${fmt(total)}…`; },
     });
     el['export-caption'].textContent = 'Saving…';
@@ -549,5 +559,6 @@ el['export'].addEventListener('click', async () => {
 
 // ---------------------------------------------------------------------------------------------
 syncLock();
+syncOrderArrows();
 writeFields();
 fitPanel();

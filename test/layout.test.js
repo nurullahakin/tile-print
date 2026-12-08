@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLayout, tileAt, sourceBounds, placement, effectiveDpi, guidePage, resolutionAdvice } from '../src/layout.js';
+import { createLayout, tileAt, sourceBounds, placement, effectiveDpi, guidePage, resolutionAdvice, pageOrder } from '../src/layout.js';
 
 const config = { width: 400, height: 500, paper: 'A4', orientation: 'portrait', margin: 10, overlap: 10 };
 
@@ -83,4 +83,14 @@ test('resolution advice: pixels needed for a target ppi', () => {
   const layout = createLayout({ ...config, width: 254, height: 127 }); // 10 x 5 inches
   assert.deepEqual(resolutionAdvice(layout, 150), [1500, 750]);
   assert.deepEqual(resolutionAdvice(layout, 300), [3000, 1500]);
+});
+
+test('page order: rows-first or columns-first', () => {
+  const layout = createLayout(config); // 3 columns x 2 rows
+  assert.deepEqual(pageOrder(layout, 'rows'), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(pageOrder(layout, 'columns'), [0, 3, 1, 4, 2, 5]);
+  assert.deepEqual(pageOrder(layout, 'rows', 'top-right'), [2, 1, 0, 5, 4, 3]);
+  assert.deepEqual(pageOrder(layout, 'columns', 'top-right'), [2, 5, 1, 4, 0, 3]);
+  assert.deepEqual(pageOrder(layout, 'rows', 'bottom-left'), [3, 4, 5, 0, 1, 2]);
+  assert.deepEqual(pageOrder(layout, 'columns', 'bottom-right'), [5, 2, 4, 1, 3, 0]);
 });

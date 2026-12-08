@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { tileAt, sourceBounds, placement, guidePage, GUIDE_HEADER } from './layout.js';
+import { tileAt, pageOrder, sourceBounds, placement, guidePage, GUIDE_HEADER } from './layout.js';
 
 const GREY = [110, 110, 110];
 const LINE = 0.2;
@@ -32,12 +32,12 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
  * @param {string} p.name             image name (for the guide page)
  * @param {(index:number)=>boolean} p.isIncluded
  * @param {(index:number)=>{opaque:boolean}} p.analyze
- * @param {{markers:boolean, cutMarks:boolean, guide:boolean, jpeg:boolean}} p.options
+ * @param {{markers:boolean, cutMarks:boolean, guide:boolean, jpeg:boolean, order:'rows'|'columns', start:string}} p.options
  * @param {(done:number,total:number)=>void} [p.onProgress]
  */
 export async function buildPdf({ layout, image, name, isIncluded, analyze, options, onProgress }) {
   const included = [];
-  for (let i = 0; i < layout.total; i++) if (isIncluded(i)) included.push(i);
+  for (const i of pageOrder(layout, options.order, options.start)) if (isIncluded(i)) included.push(i);
   if (!included.length) throw new Error('There are no pages to export. Include at least one page.');
 
   const format = [layout.pageWidth, layout.pageHeight];
@@ -186,7 +186,8 @@ function drawGuide(pdf, layout, guide, image, name, isIncluded, pageCount, optio
   const fmt = v => Number(v.toFixed(1));
   const info = [
     `Finished size ${fmt(layout.width)} x ${fmt(layout.height)} mm  |  ${columns} x ${rows} grid on ${layout.paper} ${layout.orientation}  |  ${pageCount} printed tile${pageCount === 1 ? '' : 's'}`,
-    `Margin ${fmt(layout.margin)} mm  |  overlap ${fmt(layout.overlap)} mm  |  print at 100% / actual size (not "fit to page")`,
+    `Margin ${fmt(layout.margin)} mm  |  overlap ${fmt(layout.overlap)} mm  |  pages ordered by ${options.order === 'columns' ? 'column' : 'row'} from the ${options.start.replace('-', ' ')}`,
+    'Print at 100% / actual size (not "fit to page").',
   ];
   if (options.cutMarks) {
     info.push(layout.overlap > 0

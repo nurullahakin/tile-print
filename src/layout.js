@@ -86,6 +86,33 @@ export function effectiveDpi(layout, imageWidth, imageHeight) {
   return Math.min(imageWidth / (layout.width / 25.4), imageHeight / (layout.height / 25.4));
 }
 
+/**
+ * Tile indices in print order. Indices themselves are always row-major from the top left.
+ * order: 'rows' runs along a row before moving to the next row; 'columns' runs down a column first.
+ * start: the corner the first page comes from: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'.
+ */
+export function pageOrder(layout, order = 'rows', start = 'top-left') {
+  const { columns, rows, total } = layout;
+  const fromRight = start.endsWith('right');
+  const fromBottom = start.startsWith('bottom');
+  const index = (row, col) => (fromBottom ? rows - 1 - row : row) * columns + (fromRight ? columns - 1 - col : col);
+  const out = new Array(total);
+  let n = 0;
+  if (order === 'columns') {
+    for (let col = 0; col < columns; col++) for (let row = 0; row < rows; row++) out[n++] = index(row, col);
+  } else {
+    for (let row = 0; row < rows; row++) for (let col = 0; col < columns; col++) out[n++] = index(row, col);
+  }
+  return out;
+}
+
+/** Arrows for an order/start pair, e.g. '← then ↓' for rows from the top right. */
+export function orderArrows(order, start) {
+  const h = start.endsWith('right') ? '←' : '→';
+  const v = start.startsWith('bottom') ? '↑' : '↓';
+  return order === 'columns' ? `${v} then ${h}` : `${h} then ${v}`;
+}
+
 export const tileKey = (row, col) => `${row},${col}`;
 
 export const PPI_MIN = 72;    // acceptable only for large prints viewed from 2 m or more
